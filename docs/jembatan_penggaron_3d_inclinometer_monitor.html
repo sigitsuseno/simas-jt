@@ -1,0 +1,1040 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Jembatan Penggaron — 3D Inclinometer Monitor</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <!-- Three.js & OrbitControls -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      font-family: 'Inter', sans-serif;
+      background: #03171f;
+      color: #e2e8f0;
+      user-select: none;
+    }
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+    }
+    .glass-panel {
+      background: rgba(3, 23, 31, 0.78);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(34, 211, 238, 0.22);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    }
+    .pier-label {
+      position: absolute;
+      transform: translate(-50%, -100%);
+      pointer-events: none;
+      background: rgba(3, 23, 31, 0.85);
+      border: 1px solid rgba(34, 211, 238, 0.45);
+      color: #22d3ee;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 6px;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+      transition: opacity 0.2s ease;
+    }
+    /* Custom scrollbar for filter bar on mobile */
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    /* Modal fade animation */
+    @keyframes modalIn {
+      from { opacity: 0; transform: scale(0.95) translateY(10px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    .animate-modal { animation: modalIn 0.22s ease-out forwards; }
+  </style>
+</head>
+<body>
+  <!-- 3D Viewport -->
+  <div id="canvas-container"></div>
+
+  <!-- Projected 3D Labels Container -->
+  <div id="labels-container" class="fixed inset-0 pointer-events-none overflow-hidden z-10"></div>
+
+  <!-- Hover Tooltip -->
+  <div id="tooltip" class="fixed z-30 pointer-events-none hidden glass-panel rounded-lg px-3 py-2 text-xs">
+    <div id="tooltip-name" class="font-semibold text-white"></div>
+    <div class="flex items-center gap-2 mt-0.5">
+      <span id="tooltip-struct" class="text-cyan-300"></span>
+      <span id="tooltip-status" class="px-1.5 py-0.5 rounded text-[10px] font-bold"></span>
+    </div>
+  </div>
+
+  <!-- Top-Left Title HUD -->
+  <div class="fixed top-4 left-4 z-20 glass-panel rounded-2xl px-4 py-3 max-w-xs sm:max-w-sm">
+    <div class="flex items-center gap-2.5">
+      <div class="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse shadow-[0_0_10px_#22d3ee]"></div>
+      <h1 class="text-sm sm:text-base font-bold text-white tracking-tight leading-tight">
+        Jembatan Penggaron — 3D Inclinometer Monitor
+      </h1>
+    </div>
+    <p class="text-[11px] sm:text-xs text-cyan-200/80 mt-1 flex items-center justify-between gap-3">
+      <span>22 Titik Pantau Aktif</span>
+      <span class="hidden sm:inline text-slate-400">Klik pin untuk data</span>
+    </p>
+    <!-- Status Legend -->
+    <div class="flex items-center gap-3 mt-2.5 pt-2 border-t border-cyan-500/20 text-[10px] text-slate-300">
+      <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-400"></span> Aman</span>
+      <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-400"></span> Waspada</span>
+      <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-rose-500"></span> Kritis</span>
+    </div>
+  </div>
+
+  <!-- Top-Right Control Toggles -->
+  <div class="fixed top-4 right-4 z-20 flex flex-col sm:flex-row gap-2">
+    <button id="btn-reset" class="glass-panel hover:bg-cyan-500/20 text-slate-100 text-xs font-medium px-3 py-2 rounded-xl transition flex items-center gap-1.5 cursor-pointer">
+      <svg class="w-3.5 h-3.5 text-cyan-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+      <span>Reset Kamera</span>
+    </button>
+    <button id="btn-labels" class="glass-panel bg-cyan-500/20 border-cyan-400/50 text-cyan-200 text-xs font-medium px-3 py-2 rounded-xl transition flex items-center gap-1.5 cursor-pointer">
+      <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"/></svg>
+      <span>Label Tiang</span>
+    </button>
+    <button id="btn-xray" class="glass-panel hover:bg-cyan-500/20 text-slate-100 text-xs font-medium px-3 py-2 rounded-xl transition flex items-center gap-1.5 cursor-pointer">
+      <svg class="w-3.5 h-3.5 text-cyan-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+      <span>X-Ray Dek</span>
+    </button>
+  </div>
+
+  <!-- Bottom Pier Jump Bar -->
+  <div class="fixed bottom-4 left-1/2 -translate-x-1/2 z-20 max-w-[95vw]">
+    <div id="pier-filter-bar" class="glass-panel rounded-2xl p-1.5 flex items-center gap-1 overflow-x-auto no-scrollbar">
+      <!-- Buttons injected by JS -->
+    </div>
+  </div>
+
+  <!-- Toast Notification (no alert!) -->
+  <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 hidden glass-panel border-cyan-400/60 text-cyan-100 text-xs sm:text-sm font-medium px-4 py-2.5 rounded-xl shadow-2xl">
+  </div>
+
+  <!-- Inclinometer Data Modal -->
+  <div id="data-modal" class="fixed inset-0 z-40 hidden items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm">
+    <div class="glass-panel rounded-2xl w-full max-w-3xl max-h-[92vh] overflow-y-auto animate-modal border border-cyan-400/30">
+      <!-- Modal Header -->
+      <div class="flex items-start justify-between gap-4 p-5 border-b border-cyan-500/20">
+        <div>
+          <div class="flex items-center flex-wrap gap-2">
+            <h2 id="modal-point-name" class="text-lg sm:text-xl font-bold text-white"></h2>
+            <span id="modal-status-badge" class="px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider"></span>
+          </div>
+          <p class="text-xs sm:text-sm text-cyan-300/90 mt-1">
+            Struktur: <span id="modal-struct" class="font-semibold text-white"></span> &bull;
+            Kedalaman Casing: <span id="modal-depth" class="font-semibold text-white"></span> &bull;
+            Elevasi Mulut: <span id="modal-elev" class="font-semibold text-white"></span>
+          </p>
+        </div>
+        <button id="modal-close" class="p-2 rounded-xl hover:bg-slate-800 text-slate-400 hover:text-white transition cursor-pointer" aria-label="Tutup modal">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <!-- Modal Controls -->
+      <div class="p-5 space-y-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="select-data-type" class="block text-[11px] font-semibold uppercase tracking-wider text-cyan-300/80 mb-1.5">Jenis Data</label>
+            <select id="select-data-type" class="w-full bg-slate-900/90 border border-cyan-500/30 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-400 cursor-pointer">
+              <option value="cumA">Pergeseran Kumulatif A (mm)</option>
+              <option value="cumB">Pergeseran Kumulatif B (mm)</option>
+              <option value="inc">Pergeseran Inkremental (mm)</option>
+              <option value="vel">Kecepatan Pergerakan (mm/hari)</option>
+            </select>
+          </div>
+          <div>
+            <label for="select-month" class="block text-[11px] font-semibold uppercase tracking-wider text-cyan-300/80 mb-1.5">Bulan Laporan</label>
+            <select id="select-month" class="w-full bg-slate-900/90 border border-cyan-500/30 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-400 cursor-pointer">
+            </select>
+          </div>
+        </div>
+
+        <!-- Summary Metrics -->
+        <div class="grid grid-cols-3 gap-2.5 sm:gap-3">
+          <div class="bg-slate-900/70 border border-slate-700/60 rounded-xl p-3">
+            <div class="text-[10px] sm:text-xs text-slate-400">Pergerakan Maks.</div>
+            <div id="metric-max" class="text-base sm:text-lg font-bold text-cyan-300 mt-0.5">-</div>
+          </div>
+          <div class="bg-slate-900/70 border border-slate-700/60 rounded-xl p-3">
+            <div class="text-[10px] sm:text-xs text-slate-400">Kedalaman Maks.</div>
+            <div id="metric-depth" class="text-base sm:text-lg font-bold text-white mt-0.5">-</div>
+          </div>
+          <div class="bg-slate-900/70 border border-slate-700/60 rounded-xl p-3">
+            <div class="text-[10px] sm:text-xs text-slate-400">Tren Pergerakan</div>
+            <div id="metric-trend" class="text-base sm:text-lg font-bold mt-0.5">-</div>
+          </div>
+        </div>
+
+        <!-- Interactive Chart -->
+        <div class="bg-slate-900/80 border border-cyan-500/20 rounded-xl p-3 sm:p-4">
+          <div class="flex items-center justify-between mb-2">
+            <span id="chart-title" class="text-xs font-semibold text-slate-200">Profil Kedalaman vs Pergeseran</span>
+            <span class="text-[10px] text-slate-400">Data Simulasi Geoteknik</span>
+          </div>
+          <div class="relative w-full h-64 sm:h-72">
+            <canvas id="inclinometer-chart"></canvas>
+          </div>
+        </div>
+
+        <!-- Footer Actions -->
+        <div class="flex flex-col sm:flex-row items-center justify-between gap-3 pt-1">
+          <p class="text-[11px] text-slate-400">Sumber: Monitoring Inclinometer Tol Jembatan Penggaron (Semarang)</p>
+          <button id="btn-download-pdf" class="w-full sm:w-auto bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs sm:text-sm px-4 py-2.5 rounded-xl transition flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-cyan-500/20">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+            <span>Lihat / Unduh Laporan PDF</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. DATA & KONFIGURASI JEMBATAN PENGGARON
+    // =========================================================================
+    const MONTHS = [
+      'Januari 2026', 'Februari 2026', 'Maret 2026', 'April 2026',
+      'Mei 2026', 'Juni 2026', 'Juli 2026', 'Agustus 2026',
+      'September 2026', 'Oktober 2026', 'November 2026', 'Desember 2026'
+    ];
+
+    // Posisi X tiap struktur di sepanjang bentang jembatan
+    const STRUCTURE_POS = {
+      'ABT 1': -76,
+      'P1': -57,
+      'P2': -38,
+      'P3': -19,
+      'P4': 0,
+      'P5': 19,
+      'P6': 38,
+      'P7': 57,
+      'ABT 2': 76,
+      'Luar Struktur': 8
+    };
+
+    const DECK_Y = 24;
+    const DECK_WIDTH = 14.5;
+
+    // Fungsi ketinggian kontur lembah hijau Jembatan Penggaron
+    function getTerrainHeight(x, z) {
+      // Lembah curam di tengah (sekitar P3-P5), menanjak ke arah ABT 1 dan ABT 2
+      const normX = x / 78;
+      let y = Math.pow(Math.abs(normX), 1.85) * 23;
+      // Bukit kecil di belakang P4 untuk IN P 4 BUKIT JB.PENGGARON
+      const hillP4 = 9.5 * Math.exp(-((x - 1) ** 2 / 420 + (z + 30) ** 2 / 360));
+      // Lereng samping kanan sekitar P5 untuk IN SP 5 KANAN
+      const slopeP5 = 6.2 * Math.exp(-((x - 20) ** 2 / 380 + (z - 28) ** 2 / 300));
+      // Variasi kontur alami bukit
+      const noise = Math.sin(x * 0.08) * Math.cos(z * 0.09) * 1.6 + Math.sin(x * 0.04 - z * 0.05) * 1.2;
+      // Landai sedikit tepat di bawah koridor jembatan
+      const corridorFlat = Math.exp(-(z * z) / 220);
+      return Math.max(0, y + hillP4 + slopeP5 + noise * (1 - corridorFlat * 0.5) - 1.5);
+    }
+
+    // Daftar tepat 22 titik inclinometer sesuai rekap pengguna
+    const INCLINOMETER_POINTS = [
+      // ABT 1 (2)
+      { id: 1, name: 'ABT 1 KANAN', struct: 'ABT 1', x: -75.5, z: 7.4, place: 'deckEdge', status: 'aman', maxDepth: 24, elev: '+148.2 m' },
+      { id: 2, name: 'ABT 1 KANAN BOREPILE', struct: 'ABT 1', x: -74.0, z: 5.5, place: 'terrain', status: 'waspada', maxDepth: 32, elev: '+142.5 m' },
+      // ABT 2 (2)
+      { id: 3, name: 'ABT 2 KIRI', struct: 'ABT 2', x: 75.5, z: -7.4, place: 'deckEdge', status: 'aman', maxDepth: 24, elev: '+149.0 m' },
+      { id: 4, name: 'ABT 2 KANAN', struct: 'ABT 2', x: 75.5, z: 7.4, place: 'deckEdge', status: 'aman', maxDepth: 24, elev: '+149.1 m' },
+      // P1 (3)
+      { id: 5, name: 'P1 KIRI', struct: 'P1', x: -57, z: -5.8, place: 'terrain', status: 'aman', maxDepth: 28, elev: '+136.4 m' },
+      { id: 6, name: 'P1 KANAN BORE PILE', struct: 'P1', x: -55.2, z: 5.6, place: 'pilecap', status: 'waspada', maxDepth: 34, elev: '+135.8 m' },
+      { id: 7, name: 'P1 KIRI BORE PILE', struct: 'P1', x: -55.2, z: -3.2, place: 'pilecap', status: 'aman', maxDepth: 34, elev: '+135.9 m' },
+      // P2 (4)
+      { id: 8, name: 'P2 KANAN', struct: 'P2', x: -38, z: 6.2, place: 'terrain', status: 'aman', maxDepth: 30, elev: '+129.6 m' },
+      { id: 9, name: 'P2 KIRI', struct: 'P2', x: -38, z: -6.2, place: 'terrain', status: 'waspada', maxDepth: 30, elev: '+129.4 m' },
+      { id: 10, name: 'P2 TENGAH A', struct: 'P2', x: -37.2, z: -1.6, place: 'pilecap', status: 'aman', maxDepth: 36, elev: '+129.0 m' },
+      { id: 11, name: 'P2 TENGAH B', struct: 'P2', x: -37.2, z: 1.8, place: 'pilecap', status: 'aman', maxDepth: 36, elev: '+129.1 m' },
+      // P3 (3)
+      { id: 12, name: 'P3 KANAN', struct: 'P3', x: -19, z: 6.3, place: 'terrain', status: 'waspada', maxDepth: 32, elev: '+124.2 m' },
+      { id: 13, name: 'P3 TENGAH', struct: 'P3', x: -19, z: 0, place: 'pilecap', status: 'aman', maxDepth: 38, elev: '+123.5 m' },
+      { id: 14, name: 'P3 TENGAH A', struct: 'P3', x: -17.3, z: -2.0, place: 'pilecap', status: 'kritis', maxDepth: 38, elev: '+123.7 m' },
+      // P4 (1)
+      { id: 15, name: 'P4 KIRI', struct: 'P4', x: 0, z: -6.4, place: 'terrain', status: 'waspada', maxDepth: 34, elev: '+121.8 m' },
+      // P5 (2)
+      { id: 16, name: 'P5 KIRI', struct: 'P5', x: 19, z: -6.4, place: 'terrain', status: 'aman', maxDepth: 32, elev: '+124.0 m' },
+      { id: 17, name: 'P5 TENGAH', struct: 'P5', x: 19, z: 0, place: 'pilecap', status: 'aman', maxDepth: 36, elev: '+123.2 m' },
+      // P6 (2)
+      { id: 18, name: 'P6 KANAN', struct: 'P6', x: 38, z: 6.2, place: 'terrain', status: 'aman', maxDepth: 30, elev: '+129.5 m' },
+      { id: 19, name: 'P6 TENGAH', struct: 'P6', x: 38, z: 0, place: 'pilecap', status: 'waspada', maxDepth: 35, elev: '+128.9 m' },
+      // P7 (1)
+      { id: 20, name: 'P7 TENGAH', struct: 'P7', x: 57, z: 0, place: 'pilecap', status: 'aman', maxDepth: 30, elev: '+135.7 m' },
+      // Di luar pier/abutment (2)
+      { id: 21, name: 'IN P 4 BUKIT JB.PENGGARON', struct: 'Luar Struktur', x: 1, z: -26, place: 'terrain', status: 'kritis', maxDepth: 40, elev: '+131.5 m' },
+      { id: 22, name: 'IN SP 5 KANAN', struct: 'Luar Struktur', x: 20, z: 22, place: 'terrain', status: 'waspada', maxDepth: 32, elev: '+127.8 m' }
+    ];
+
+    const STATUS_META = {
+      aman: { color: 0x10b981, label: 'AMAN', badgeClass: 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' },
+      waspada: { color: 0xf59e0b, label: 'WASPADA', badgeClass: 'bg-amber-500/20 text-amber-300 border border-amber-500/40' },
+      kritis: { color: 0xf43f5e, label: 'KRITIS', badgeClass: 'bg-rose-500/20 text-rose-300 border border-rose-500/40' }
+    };
+
+    // =========================================================================
+    // 2. INISIALISASI THREE.JS SCENE, KAMERA, PENCAHAYAAN
+    // =========================================================================
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b1f29);
+    scene.fog = new THREE.FogExp2(0x0b1f29, 0.0042);
+
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.5, 500);
+    const DEFAULT_CAM_POS = new THREE.Vector3(-42, 48, 108);
+    const DEFAULT_TARGET = new THREE.Vector3(0, 14, 0);
+    camera.position.copy(DEFAULT_CAM_POS);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.target.copy(DEFAULT_TARGET);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.maxPolarAngle = Math.PI / 2 - 0.04;
+    controls.minDistance = 14;
+    controls.maxDistance = 240;
+
+    // Pencahayaan hangat + langit sejuk
+    const hemiLight = new THREE.HemisphereLight(0xcbe8f5, 0x1b3324, 0.85);
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight(0xfff4df, 1.15);
+    sunLight.position.set(60, 95, 70);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.width = 2048;
+    sunLight.shadow.mapSize.height = 2048;
+    sunLight.shadow.camera.near = 10;
+    sunLight.shadow.camera.far = 280;
+    sunLight.shadow.camera.left = -105;
+    sunLight.shadow.camera.right = 105;
+    sunLight.shadow.camera.top = 70;
+    sunLight.shadow.camera.bottom = -70;
+    scene.add(sunLight);
+
+    const rimLight = new THREE.DirectionalLight(0x22d3ee, 0.25);
+    rimLight.position.set(-70, 35, -65);
+    scene.add(rimLight);
+
+    // =========================================================================
+    // 3. TERRAIN LEMBAH HIJAU & POHON
+    // =========================================================================
+    function createTerrain() {
+      const width = 230;
+      const depth = 130;
+      const segX = 110;
+      const segZ = 65;
+      const geo = new THREE.PlaneGeometry(width, depth, segX, segZ);
+      geo.rotateX(-Math.PI / 2);
+
+      const pos = geo.attributes.position;
+      const colors = [];
+      const color = new THREE.Color();
+
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const z = pos.getZ(i);
+        const y = getTerrainHeight(x, z);
+        pos.setY(i, y);
+
+        // Variasi warna hijau lembah alami
+        if (y < 3.5) {
+          color.setHex(0x26442c); // Lembah dasar lebih lembap
+        } else if (y < 12) {
+          color.setHex(0x325735); // Hijau lereng
+        } else {
+          color.setHex(0x3f683d); // Hijau bukit
+        }
+        // Sedikit kecokelatan di dekat pile cap tengah (akses perawatan)
+        if (Math.abs(z) < 8 && Math.abs(x) < 62) {
+          color.lerp(new THREE.Color(0x524c3a), 0.32);
+        }
+        colors.push(color.r, color.g, color.b);
+      }
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      geo.computeVertexNormals();
+
+      const mat = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.96,
+        metalness: 0.02
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.receiveShadow = true;
+      scene.add(mesh);
+
+      // Tambahan pepohonan sederhana di lereng bukit
+      const trunkGeo = new THREE.CylinderGeometry(0.25, 0.35, 1.8, 5);
+      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4b382a, roughness: 0.9 });
+      const crownGeo = new THREE.DodecahedronGeometry(1.7, 0);
+      const crownMat = new THREE.MeshStandardMaterial({ color: 0x294d2c, roughness: 0.85 });
+
+      const treeGroup = new THREE.Group();
+      for (let i = 0; i < 95; i++) {
+        const tx = (Math.random() - 0.5) * 195;
+        const tz = (Math.random() - 0.5) * 105;
+        // Hindari koridor jembatan & area lereng marker
+        if (Math.abs(tz) < 12) continue;
+        if (Math.hypot(tx - 1, tz + 26) < 6) continue;
+        if (Math.hypot(tx - 20, tz - 22) < 6) continue;
+        const ty = getTerrainHeight(tx, tz);
+        const scale = 0.75 + Math.random() * 0.95;
+
+        const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+        trunk.position.set(tx, ty + 0.9 * scale, tz);
+        trunk.scale.setScalar(scale);
+        treeGroup.add(trunk);
+
+        const crown = new THREE.Mesh(crownGeo, crownMat);
+        crown.position.set(tx, ty + 2.6 * scale, tz);
+        crown.scale.set(scale, scale * (0.9 + Math.random() * 0.35), scale);
+        crown.castShadow = true;
+        treeGroup.add(crown);
+      }
+      scene.add(treeGroup);
+    }
+    createTerrain();
+
+    // =========================================================================
+    // 4. STRUKTUR JEMBATAN PENGGARON (ABT 1, P1-P7, ABT 2, DEK ASPAL)
+    // =========================================================================
+    const concreteMat = new THREE.MeshStandardMaterial({ color: 0xc2c5c8, roughness: 0.85, metalness: 0.05 });
+    const collarBandMat = new THREE.MeshStandardMaterial({ color: 0x5d6870, roughness: 0.78, metalness: 0.08 });
+    const capMat = new THREE.MeshStandardMaterial({ color: 0x9fa4a8, roughness: 0.9 });
+    const deckTransparentMaterials = [];
+
+    // Buat tekstur aspal jalan tol dengan garis kuning dalam, putih putus-putus, dan median
+    function createRoadTexture() {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 256;
+      const ctx = c.getContext('2d');
+
+      // Aspal dasar
+      ctx.fillStyle = '#363b40';
+      ctx.fillRect(0, 0, c.width, c.height);
+
+      // Noise ringan
+      for (let i = 0; i < 4000; i++) {
+        ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.05)';
+        ctx.fillRect(Math.random() * c.width, Math.random() * c.height, 2, 2);
+      }
+
+      // Garis putih tepi luar
+      ctx.fillStyle = '#e5e7eb';
+      ctx.fillRect(0, 14, c.width, 5);
+      ctx.fillRect(0, c.height - 19, c.width, 5);
+
+      // Garis putih putus-putus pembagi lajur (2 lajur tiap arah)
+      ctx.fillStyle = '#f3f4f6';
+      for (let x = 0; x < c.width; x += 64) {
+        ctx.fillRect(x, 66, 32, 4);
+        ctx.fillRect(x, c.height - 70, 32, 4);
+      }
+
+      // Garis kuning solid dalam (dekat median)
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(0, 114, c.width, 4);
+      ctx.fillRect(0, 138, c.width, 4);
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.repeat.set(8, 1);
+      return tex;
+    }
+
+    const labelData = [];
+
+    // Bangun Abutment (ABT 1 & ABT 2)
+    function createAbutment(name, xPos) {
+      const group = new THREE.Group();
+      const baseH = 22;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(6, baseH, DECK_WIDTH + 1.2), concreteMat);
+      body.position.set(xPos, DECK_Y - baseH / 2 - 1.2, 0);
+      body.castShadow = true;
+      body.receiveShadow = true;
+      group.add(body);
+
+      // Wing walls
+      const wingGeo = new THREE.BoxGeometry(8, 7, 1.1);
+      const wingL = new THREE.Mesh(wingGeo, concreteMat);
+      wingL.position.set(xPos + (xPos < 0 ? -3.5 : 3.5), DECK_Y - 3.2, -(DECK_WIDTH / 2 + 0.5));
+      group.add(wingL);
+      const wingR = wingL.clone();
+      wingR.position.z = DECK_WIDTH / 2 + 0.5;
+      group.add(wingR);
+
+      scene.add(group);
+      labelData.push({ name, pos: new THREE.Vector3(xPos, DECK_Y + 4.2, 0) });
+    }
+
+    // Bangun Tiang / Pier (P1 - P7) dengan twin kolom & grey collar band khas Jembatan Penggaron
+    function createPier(name, xPos) {
+      const groundY = getTerrainHeight(xPos, 0);
+      const pierTopY = DECK_Y - 2.3;
+      const colHeight = Math.max(3, pierTopY - groundY);
+
+      const group = new THREE.Group();
+
+      // Pile cap beton di atas permukaan tanah
+      const pileCap = new THREE.Mesh(new THREE.BoxGeometry(5.2, 1.8, 11.8), capMat);
+      pileCap.position.set(xPos, groundY + 0.4, 0);
+      pileCap.receiveShadow = true;
+      pileCap.castShadow = true;
+      group.add(pileCap);
+
+      // Twin rectangular concrete columns
+      const zOffsets = [-3.6, 3.6];
+      zOffsets.forEach((zOff) => {
+        const col = new THREE.Mesh(new THREE.BoxGeometry(2.3, colHeight, 2.5), concreteMat);
+        col.position.set(xPos, groundY + colHeight / 2 + 0.6, zOff);
+        col.castShadow = true;
+        col.receiveShadow = true;
+        group.add(col);
+
+        // Grey painted collar bands (khas foto Jembatan Penggaron)
+        if (colHeight > 8) {
+          const band1 = new THREE.Mesh(new THREE.BoxGeometry(2.38, colHeight * 0.16, 2.58), collarBandMat);
+          band1.position.set(xPos, groundY + colHeight * 0.42 + 0.6, zOff);
+          group.add(band1);
+
+          const band2 = new THREE.Mesh(new THREE.BoxGeometry(2.38, colHeight * 0.24, 2.58), collarBandMat);
+          band2.position.set(xPos, groundY + colHeight * 0.78 + 0.6, zOff);
+          group.add(band2);
+        }
+      });
+
+      // Pier head (crosshead)
+      const pierHead = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.7, DECK_WIDTH - 0.6), concreteMat);
+      pierHead.position.set(xPos, pierTopY + 0.3, 0);
+      pierHead.castShadow = true;
+      group.add(pierHead);
+
+      scene.add(group);
+      labelData.push({ name, pos: new THREE.Vector3(xPos, DECK_Y + 4.2, 0) });
+    }
+
+    createAbutment('ABT 1', STRUCTURE_POS['ABT 1']);
+    ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7'].forEach((p) => createPier(p, STRUCTURE_POS[p]));
+    createAbutment('ABT 2', STRUCTURE_POS['ABT 2']);
+
+    // Dek Jembatan & Aspal Jalan Tol
+    function createDeck() {
+      const length = 158;
+      // Box girder bawah
+      const girderMat = new THREE.MeshStandardMaterial({ color: 0xadb1b5, roughness: 0.82, transparent: true, opacity: 1 });
+      const girder = new THREE.Mesh(new THREE.BoxGeometry(length, 1.6, DECK_WIDTH - 1.2), girderMat);
+      girder.position.set(0, DECK_Y - 1.1, 0);
+      girder.castShadow = true;
+      girder.receiveShadow = true;
+      scene.add(girder);
+      deckTransparentMaterials.push(girderMat);
+
+      // Lantai aspal atas
+      const roadMat = new THREE.MeshStandardMaterial({ map: createRoadTexture(), roughness: 0.88, transparent: true, opacity: 1 });
+      const road = new THREE.Mesh(new THREE.BoxGeometry(length, 0.45, DECK_WIDTH), roadMat);
+      road.position.set(0, DECK_Y, 0);
+      road.receiveShadow = true;
+      scene.add(road);
+      deckTransparentMaterials.push(roadMat);
+
+      // Parapet kiri & kanan + median barrier tengah
+      const barrierMat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.78, transparent: true, opacity: 1 });
+      deckTransparentMaterials.push(barrierMat);
+
+      [-DECK_WIDTH / 2 + 0.35, DECK_WIDTH / 2 - 0.35].forEach((z) => {
+        const parapet = new THREE.Mesh(new THREE.BoxGeometry(length, 1.15, 0.65), barrierMat);
+        parapet.position.set(0, DECK_Y + 0.75, z);
+        parapet.castShadow = true;
+        scene.add(parapet);
+      });
+
+      const median = new THREE.Mesh(new THREE.BoxGeometry(length, 0.9, 0.55), barrierMat);
+      median.position.set(0, DECK_Y + 0.62, 0);
+      scene.add(median);
+    }
+    createDeck();
+
+    // =========================================================================
+    // 5. 22 TITIK INCLINOMETER INTERAKTIF
+    // =========================================================================
+    const markerMeshes = [];
+    const pulseRings = [];
+    const markerGroups = [];
+
+    INCLINOMETER_POINTS.forEach((pt) => {
+      const meta = STATUS_META[pt.status];
+      const groundY = getTerrainHeight(pt.x, pt.z);
+      let y = groundY;
+      if (pt.place === 'deckEdge') y = DECK_Y + 1.5;
+      else if (pt.place === 'pilecap') y = groundY + 1.65;
+      else y = groundY + 0.55;
+
+      const group = new THREE.Group();
+      group.position.set(pt.x, y, pt.z);
+
+      // Pin/tiang kecil inclinometer
+      const pinGeo = new THREE.CylinderGeometry(0.14, 0.14, 2.2, 8);
+      const pinMat = new THREE.MeshBasicMaterial({ color: meta.color });
+      const pin = new THREE.Mesh(pinGeo, pinMat);
+      pin.position.y = 1.1;
+      group.add(pin);
+
+      // Sphere menyala sebagai target klik
+      const sphereGeo = new THREE.SphereGeometry(0.72, 18, 18);
+      const sphereMat = new THREE.MeshStandardMaterial({
+        color: meta.color,
+        emissive: meta.color,
+        emissiveIntensity: 0.75,
+        roughness: 0.2
+      });
+      const sphere = new THREE.Mesh(sphereGeo, sphereMat);
+      sphere.position.y = 2.45;
+      sphere.userData = { point: pt, baseScale: 1 };
+      group.add(sphere);
+      markerMeshes.push(sphere);
+
+      // Ring pulse di bawah marker
+      const ringGeo = new THREE.RingGeometry(0.8, 1.18, 24);
+      ringGeo.rotateX(-Math.PI / 2);
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: meta.color,
+        transparent: true,
+        opacity: 0.75,
+        side: THREE.DoubleSide
+      });
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.position.y = 0.15;
+      ring.userData = { phase: Math.random() * Math.PI * 2 };
+      group.add(ring);
+      pulseRings.push(ring);
+
+      group.userData = { point: pt };
+      scene.add(group);
+      markerGroups.push(group);
+    });
+
+    // =========================================================================
+    // 6. LABEL TIANG 3D -> 2D PROJECTION
+    // =========================================================================
+    const labelsContainer = document.getElementById('labels-container');
+    let showLabels = true;
+    const labelEls = labelData.map((ld) => {
+      const el = document.createElement('div');
+      el.className = 'pier-label';
+      el.textContent = ld.name;
+      labelsContainer.appendChild(el);
+      return { el, pos: ld.pos };
+    });
+
+    function updateLabels() {
+      if (!showLabels) {
+        labelsContainer.style.opacity = '0';
+        return;
+      }
+      labelsContainer.style.opacity = '1';
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      labelEls.forEach(({ el, pos }) => {
+        const projected = pos.clone().project(camera);
+        if (projected.z > 1) {
+          el.style.display = 'none';
+        } else {
+          el.style.display = 'block';
+          el.style.left = ((projected.x * 0.5 + 0.5) * w) + 'px';
+          el.style.top = ((-projected.y * 0.5 + 0.5) * h) + 'px';
+        }
+      });
+    }
+
+    // =========================================================================
+    // 7. FILTER BAR & SMOOTH CAMERA TRANSITION
+    // =========================================================================
+    const FILTER_ITEMS = ['Semua', 'ABT 1', 'P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'ABT 2', 'Luar Struktur'];
+    const filterBar = document.getElementById('pier-filter-bar');
+    let activeFilter = 'Semua';
+
+    let camGoalPos = null;
+    let camGoalTarget = null;
+
+    function focusOnStructure(name) {
+      activeFilter = name;
+      // Update style tombol aktif
+      Array.from(filterBar.children).forEach((btn) => {
+        if (btn.dataset.filter === name) {
+          btn.className = 'px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap bg-cyan-500 text-slate-950 shadow transition cursor-pointer';
+        } else {
+          btn.className = 'px-3 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap text-slate-200 hover:bg-cyan-500/20 transition cursor-pointer';
+        }
+      });
+
+      // Highlight marker sesuai filter
+      markerGroups.forEach((g) => {
+        const match = name === 'Semua' || g.userData.point.struct === name;
+        g.visible = match;
+      });
+
+      if (name === 'Semua') {
+        camGoalPos = DEFAULT_CAM_POS.clone();
+        camGoalTarget = DEFAULT_TARGET.clone();
+      } else if (name === 'Luar Struktur') {
+        camGoalTarget = new THREE.Vector3(10, 10, -2);
+        camGoalPos = new THREE.Vector3(10, 42, 68);
+      } else {
+        const x = STRUCTURE_POS[name];
+        camGoalTarget = new THREE.Vector3(x, 12, 0);
+        camGoalPos = new THREE.Vector3(x + 12, 26, 36);
+      }
+    }
+
+    FILTER_ITEMS.forEach((item) => {
+      const btn = document.createElement('button');
+      btn.dataset.filter = item;
+      btn.textContent = item;
+      btn.addEventListener('click', () => focusOnStructure(item));
+      filterBar.appendChild(btn);
+    });
+    focusOnStructure('Semua');
+
+    // Tombol Reset, Label, X-Ray
+    document.getElementById('btn-reset').addEventListener('click', () => focusOnStructure('Semua'));
+
+    const btnLabels = document.getElementById('btn-labels');
+    btnLabels.addEventListener('click', () => {
+      showLabels = !showLabels;
+      btnLabels.classList.toggle('bg-cyan-500/20', showLabels);
+      btnLabels.classList.toggle('border-cyan-400/50', showLabels);
+      btnLabels.classList.toggle('text-cyan-200', showLabels);
+    });
+
+    const btnXray = document.getElementById('btn-xray');
+    let xrayOn = false;
+    btnXray.addEventListener('click', () => {
+      xrayOn = !xrayOn;
+      deckTransparentMaterials.forEach((m) => {
+        m.opacity = xrayOn ? 0.25 : 1;
+        m.depthWrite = !xrayOn;
+      });
+      btnXray.classList.toggle('bg-cyan-500/20', xrayOn);
+      btnXray.classList.toggle('border-cyan-400/50', xrayOn);
+      btnXray.classList.toggle('text-cyan-200', xrayOn);
+      showToast(xrayOn ? 'Mode X-Ray Dek aktif — titik borepile/tengah lebih jelas' : 'Mode normal dek jembatan');
+    });
+
+    // Hentikan animasi kamera saat pengguna drag manual
+    controls.addEventListener('start', () => {
+      camGoalPos = null;
+      camGoalTarget = null;
+    });
+
+    // =========================================================================
+    // 8. RAYCASTER: HOVER TOOLTIP & KLIK BUKA MODAL
+    // =========================================================================
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    const tooltip = document.getElementById('tooltip');
+    let hoveredMarker = null;
+
+    function getPointerIntersects(clientX, clientY) {
+      pointer.x = (clientX / window.innerWidth) * 2 - 1;
+      pointer.y = -(clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const visibleMarkers = markerMeshes.filter((m) => m.parent.visible);
+      return raycaster.intersectObjects(visibleMarkers, false);
+    }
+
+    renderer.domElement.addEventListener('pointermove', (e) => {
+      const hits = getPointerIntersects(e.clientX, e.clientY);
+      if (hits.length > 0) {
+        const hit = hits[0].object;
+        const pt = hit.userData.point;
+        const meta = STATUS_META[pt.status];
+        hoveredMarker = hit;
+        document.body.style.cursor = 'pointer';
+
+        document.getElementById('tooltip-name').textContent = pt.name;
+        document.getElementById('tooltip-struct').textContent = pt.struct;
+        const stEl = document.getElementById('tooltip-status');
+        stEl.textContent = meta.label;
+        stEl.className = 'px-1.5 py-0.5 rounded text-[10px] font-bold ' + meta.badgeClass;
+
+        tooltip.style.left = (e.clientX + 14) + 'px';
+        tooltip.style.top = (e.clientY + 14) + 'px';
+        tooltip.classList.remove('hidden');
+      } else {
+        hoveredMarker = null;
+        document.body.style.cursor = 'default';
+        tooltip.classList.add('hidden');
+      }
+    });
+
+    let pointerDownPos = { x: 0, y: 0 };
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      pointerDownPos = { x: e.clientX, y: e.clientY };
+    });
+
+    renderer.domElement.addEventListener('pointerup', (e) => {
+      // Pastikan ini klik, bukan drag rotasi
+      if (Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) > 6) return;
+      const hits = getPointerIntersects(e.clientX, e.clientY);
+      if (hits.length > 0) {
+        openModal(hits[0].object.userData.point);
+      }
+    });
+
+    // =========================================================================
+    // 9. MODAL MONITORING & CHART.JS
+    // =========================================================================
+    const modal = document.getElementById('data-modal');
+    const selectMonth = document.getElementById('select-month');
+    const selectDataType = document.getElementById('select-data-type');
+    let currentPoint = null;
+    let incChart = null;
+
+    MONTHS.forEach((m, idx) => {
+      const opt = document.createElement('option');
+      opt.value = idx;
+      opt.textContent = m;
+      if (idx === 11) opt.selected = true; // default Desember 2026
+      selectMonth.appendChild(opt);
+    });
+
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      toast.textContent = msg;
+      toast.classList.remove('hidden');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => toast.classList.add('hidden'), 2800);
+    }
+
+    // Generator data simulasi inclinometer yang realistis & konsisten per titik & bulan
+    function generateProfileData(pt, monthIdx, type) {
+      const depths = [];
+      const values = [];
+      const step = 2;
+      const maxD = pt.maxDepth;
+      const monthFactor = 0.45 + (monthIdx / 11) * 0.65;
+      const baseAmp = pt.status === 'kritis' ? 28 : pt.status === 'waspada' ? 14 : 6;
+      const shearDepth = maxD * (0.28 + ((pt.id * 17) % 25) / 100);
+
+      for (let d = 0; d <= maxD; d += step) {
+        depths.push(d);
+        const normFromBottom = 1 - d / maxD;
+        let val = 0;
+        if (type === 'cumA' || type === 'cumB') {
+          const dir = type === 'cumB' ? 0.55 : 1.0;
+          const sCurve = Math.exp(-Math.pow((d - shearDepth) / (maxD * 0.28), 2)) * baseAmp;
+          const cantilever = Math.pow(normFromBottom, 1.45) * baseAmp * 0.65;
+          val = (sCurve + cantilever) * monthFactor * dir + Math.sin(d * 0.6 + pt.id + monthIdx) * 0.5;
+          if (d === maxD) val = 0; // Titik jepit dasar
+        } else if (type === 'inc') {
+          val = Math.exp(-Math.pow((d - shearDepth) / 4.5, 2)) * (baseAmp * 0.22) * monthFactor
+            + Math.cos(d * 0.7 + pt.id) * 0.35;
+        } else {
+          val = Math.exp(-Math.pow((d - shearDepth) / 5.5, 2)) * (baseAmp * 0.032) * monthFactor
+            + 0.02 + Math.abs(Math.sin(d + pt.id)) * 0.03;
+        }
+        values.push(Number(val.toFixed(2)));
+      }
+      return { depths, values };
+    }
+
+    function updateModalChart() {
+      if (!currentPoint) return;
+      const monthIdx = parseInt(selectMonth.value, 10);
+      const dataType = selectDataType.value;
+      const { depths, values } = generateProfileData(currentPoint, monthIdx, dataType);
+
+      const unit = dataType === 'vel' ? 'mm/hari' : 'mm';
+      const labelMap = {
+        cumA: 'Kumulatif A (mm)',
+        cumB: 'Kumulatif B (mm)',
+        inc: 'Inkremental (mm)',
+        vel: 'Kecepatan (mm/hari)'
+      };
+
+      // Hitung ringkasan metrik
+      let maxVal = -Infinity;
+      let maxD = 0;
+      values.forEach((v, i) => {
+        if (Math.abs(v) > Math.abs(maxVal)) {
+          maxVal = v;
+          maxD = depths[i];
+        }
+      });
+
+      document.getElementById('metric-max').textContent = `${maxVal.toFixed(2)} ${unit}`;
+      document.getElementById('metric-depth').textContent = `-${maxD} m`;
+      const trendEl = document.getElementById('metric-trend');
+      if (currentPoint.status === 'kritis') {
+        trendEl.textContent = 'Meningkat';
+        trendEl.className = 'text-base sm:text-lg font-bold text-rose-400 mt-0.5';
+      } else if (currentPoint.status === 'waspada') {
+        trendEl.textContent = 'Melambat';
+        trendEl.className = 'text-base sm:text-lg font-bold text-amber-300 mt-0.5';
+      } else {
+        trendEl.textContent = 'Stabil';
+        trendEl.className = 'text-base sm:text-lg font-bold text-emerald-400 mt-0.5';
+      }
+
+      document.getElementById('chart-title').textContent = `${labelMap[dataType]} — ${MONTHS[monthIdx]}`;
+
+      const ctx = document.getElementById('inclinometer-chart').getContext('2d');
+      const strokeColor = currentPoint.status === 'kritis' ? '#f43f5e' : currentPoint.status === 'waspada' ? '#f59e0b' : '#22d3ee';
+
+      const chartPoints = values.map((v, i) => ({ x: v, y: depths[i] }));
+
+      if (incChart) incChart.destroy();
+      incChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          datasets: [{
+            label: `${currentPoint.name} (${labelMap[dataType]})`,
+            data: chartPoints,
+            borderColor: strokeColor,
+            backgroundColor: strokeColor + '28',
+            borderWidth: 2.5,
+            pointRadius: 3.5,
+            pointHoverRadius: 6,
+            fill: false,
+            tension: 0.28
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'nearest', intersect: false },
+          plugins: {
+            legend: { labels: { color: '#cbd5e1', font: { size: 11 } } },
+            tooltip: {
+              callbacks: {
+                label: (c) => `Kedalaman ${c.parsed.y} m: ${c.parsed.x} ${unit}`
+              }
+            }
+          },
+          scales: {
+            x: {
+              type: 'linear',
+              position: 'top',
+              title: { display: true, text: labelMap[dataType], color: '#94a3b8', font: { size: 11 } },
+              ticks: { color: '#94a3b8' },
+              grid: { color: 'rgba(148, 163, 184, 0.14)' }
+            },
+            y: {
+              reverse: true,
+              title: { display: true, text: 'Kedalaman (m)', color: '#94a3b8', font: { size: 11 } },
+              ticks: { color: '#94a3b8' },
+              grid: { color: 'rgba(148, 163, 184, 0.14)' }
+            }
+          }
+        }
+      });
+    }
+
+    function openModal(pt) {
+      currentPoint = pt;
+      const meta = STATUS_META[pt.status];
+      document.getElementById('modal-point-name').textContent = pt.name;
+      const badge = document.getElementById('modal-status-badge');
+      badge.textContent = meta.label;
+      badge.className = 'px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider ' + meta.badgeClass;
+
+      document.getElementById('modal-struct').textContent = pt.struct;
+      document.getElementById('modal-depth').textContent = `${pt.maxDepth} m`;
+      document.getElementById('modal-elev').textContent = pt.elev;
+
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      updateModalChart();
+    }
+
+    function closeModal() {
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    document.getElementById('modal-close').addEventListener('click', closeModal);
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeModal();
+    });
+    selectMonth.addEventListener('change', updateModalChart);
+    selectDataType.addEventListener('change', updateModalChart);
+
+    document.getElementById('btn-download-pdf').addEventListener('click', () => {
+      if (!currentPoint) return;
+      const monthName = MONTHS[parseInt(selectMonth.value, 10)];
+      showToast(`Menyiapkan laporan PDF: ${currentPoint.name} (${monthName})...`);
+    });
+
+    // =========================================================================
+    // 10. ANIMATION LOOP & RESIZE
+    // =========================================================================
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const t = performance.now() * 0.0025;
+
+      // Animasi pulsing ring pada tiap marker inclinometer
+      pulseRings.forEach((ring) => {
+        const s = 1 + ((t * 0.9 + ring.userData.phase) % 1.4);
+        ring.scale.set(s, s, 1);
+        ring.material.opacity = Math.max(0, 1 - (s - 1) / 1.4) * 0.7;
+      });
+
+      // Animasi hover scale pada marker
+      markerMeshes.forEach((m) => {
+        const target = m === hoveredMarker ? 1.45 : 1.0;
+        m.scale.lerp(new THREE.Vector3(target, target, target), 0.16);
+      });
+
+      // Smooth lerp kamera saat filter tiang diklik
+      if (camGoalPos && camGoalTarget) {
+        camera.position.lerp(camGoalPos, 0.06);
+        controls.target.lerp(camGoalTarget, 0.06);
+        if (camera.position.distanceTo(camGoalPos) < 0.25 && controls.target.distanceTo(camGoalTarget) < 0.25) {
+          camGoalPos = null;
+          camGoalTarget = null;
+        }
+      }
+
+      controls.update();
+      updateLabels();
+      renderer.render(scene, camera);
+    }
+
+    window.onload = function () {
+      animate();
+    };
+  </script>
+</body>
+</html>
